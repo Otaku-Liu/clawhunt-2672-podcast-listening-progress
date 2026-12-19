@@ -19,7 +19,7 @@ def _row(db_factory, user_id: str, episode_id: str):
 
 
 def test_out_of_order_write_keeps_later_client_ts(
-    client, db_factory, member_headers, clock: FakeClock
+    client, db_factory, member_headers, clock: FakeClock, integration_mode, sql_statements
 ):
     url = "/api/mini/podcast/episodes/ep-100/progress"
 
@@ -34,6 +34,7 @@ def test_out_of_order_write_keeps_later_client_ts(
     # Advance past the throttle window so the stale write is actually evaluated.
     clock.advance(11)
 
+    sql_statements.clear()
     stale = client.put(
         url,
         json={"position_sec": 120, "duration_sec": 1800, "client_ts": "2026-12-13T01:00:10+00:00"},
@@ -46,6 +47,8 @@ def test_out_of_order_write_keeps_later_client_ts(
     # Response reflects the stored (newer) state.
     assert body["position_sec"] == 300
     assert body["max_position_sec"] == 300
+    if integration_mode:
+        assert any("FOR UPDATE" in sql.upper() for sql in sql_statements), "Expected PostgreSQL row lock"
 
     row = _row(db_factory, "user-001", "ep-100")
     assert row is not None

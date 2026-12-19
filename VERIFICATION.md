@@ -1,25 +1,25 @@
 # 验收复现指南（VERIFICATION）
 
-三条验收标准均可离线复现：不需要 PostgreSQL、Redis 或任何外部服务。
-测试使用临时 SQLite 文件与可注入时钟（`tests/conftest.py::FakeClock`），因此「10 秒窗口」
-「乱序时间戳」都可确定性复现，不依赖真实等待或机器时间。
+## 真实服务验收（返工第 1 轮）
 
-## 环境与依赖
-
-- Python 3.11+（开发与验证使用 3.14）
-- 依赖见 `requirements.txt`（FastAPI / SQLAlchemy 2 / Alembic / psycopg / redis / pytest / httpx）
-- 生产运行时：PostgreSQL 16（`DATABASE_URL`）、Redis（`REDIS_URL`，用于 10 秒限流）
-- 访问要求：仅需读取本仓库；无第三方账号、无密钥、无外网调用
-
-## 一键复现
+买家要求在 PostgreSQL 16 与 Redis 上验证全部用例。接口、业务逻辑与迁移不变；
+测试通过 `DATABASE_URL` / `REDIS_URL` 选择真实模式，先执行 Alembic 迁移，
+不使用 `Base.metadata.create_all`、SQLite 或内存限流替代真实服务。
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python -m pytest -v
+set -o pipefail
+./scripts/verify-integration.sh 2>&1 | tee TEST_OUTPUT.txt
 ```
 
-期望结果：`16 passed`（完整输出见 `TEST_OUTPUT.txt`）。
+依赖：Python 3.11+、Docker、官方 postgres:16 与 redis:7-alpine 镜像；无第三方账号。
+脚本使用独立临时容器和本机随机端口，执行真实 `alembic upgrade head` / `current` / `check`，
+打印服务版本，然后执行全量 pytest。完整实际输出见 `TEST_OUTPUT.txt`。
+外部专用测试服务的配置方法见 README 第 2 节，切勿使用生产库。
+
+以下单独测试命令应在配置好真实服务、执行迁移后运行；`clock.advance` 在真实模式使用 `time.sleep`，
+实际等待 Redis 键自然过期，不模拟或人为清除正在验证的限流键。
 
 ## 逐条验收的复现命令与判定
 
@@ -32,7 +32,7 @@ python -m pytest -v tests/test_out_of_order.py::test_out_of_order_write_keeps_la
 步骤：先写 `client_ts=01:00:30, position=300`；`clock.advance(11)` 越过限流窗口；
 再写更早的 `client_ts=01:00:10, position=120`。
 判定：第二次返回 `200`、`applied=false`、`reason=stale_client_ts`，且库内 `position_sec=300`、
-`max_position_sec=300`、`last_played_at=01:00:30` 均未被旧写入覆盖；随后更新的
+`max_position_sec=300`、`last_played_at=01:00:30` 均未被旧写入覆盖；真实模式还断言 SQL 包含 `FOR UPDATE`。随后更新的
 `client_ts=01:02:00` 仍被接受（`applied=true`，`position_sec=420`）。
 
 相关用例：`test_equal_client_ts_is_ignored`（等值时间戳同样忽略）、
@@ -47,7 +47,7 @@ python -m pytest -v tests/test_throttle.py::test_second_write_within_window_retu
 步骤：第一次写入（200）→ `clock.advance(3)` 仍在窗口内 → 第二次写入。
 判定：第二次 `202`、`reason=rate_limited`、`persisted=false`、`Retry-After: 10`；
 表行数仍为 1；`position_sec / max_position_sec / completed / last_played_at / updated_at`
-五个字段与写入前快照逐一相等（即完全未触库）；`clock.advance(8)`（累计 11 秒）后同一请求
+以及所有其他字段与写入前快照逐一相等，并断言 202 请求无 SQL；真实模式检查 Redis 中键值、TTL 和自然过期；`clock.advance(8)`（累计 11 秒）后同一请求
 返回 200 并落库。
 
 相关用例：`test_throttle_is_scoped_per_episode_and_user`（不同节目/不同用户不共享窗口）。
@@ -65,7 +65,8 @@ python -m pytest -v tests/test_completion.py
 ## 手工接口验证（可选，需本机启动服务）
 
 ```bash
-export DATABASE_URL=sqlite+pysqlite:////tmp/verify.db
+export DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/podcast_test
+export REDIS_URL=redis://localhost:6379/0
 alembic upgrade head
 uvicorn app.main:app --port 8000 &
 
@@ -86,8 +87,9 @@ curl -s 'localhost:8000/api/mini/podcast/progress?episode_ids=ep-1' -H 'X-User-I
 ## 迁移校验
 
 ```bash
-export DATABASE_URL=sqlite+pysqlite:////tmp/verify.db
+export DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/podcast_test
+export REDIS_URL=redis://localhost:6379/0
 alembic upgrade head
 alembic check     # -> No new upgrade operations detected
-alembic downgrade base
+ # 如需回滚，仅在专用测试库中运行 alembic downgrade base
 ```

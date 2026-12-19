@@ -17,9 +17,7 @@ def _put(client, headers, episode_id, position, duration, ts, clock: FakeClock |
 
 def test_batch_progress_preserves_request_order(client, member_headers, clock):
     _put(client, member_headers, "ep-a", 100, 900, "2026-12-13T07:00:00+00:00")
-    clock.advance(11)
     _put(client, member_headers, "ep-b", 450, 900, "2026-12-13T07:00:11+00:00")
-    clock.advance(11)
     _put(client, member_headers, "ep-c", 900, 900, "2026-12-13T07:00:22+00:00")
 
     resp = client.get(
@@ -52,7 +50,6 @@ def test_batch_limit_is_30(client, member_headers):
 
 def test_history_returns_latest_20(client, member_headers, clock):
     for i in range(25):
-        clock.advance(11)
         resp = _put(
             client,
             member_headers,

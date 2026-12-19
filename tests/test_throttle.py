@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 
 from app.models import ListeningProgress
+from app.rate_limit import limiter_key
 from tests.conftest import FakeClock
 
 URL = "/api/mini/podcast/episodes/ep-200/progress"
@@ -23,7 +24,7 @@ def _row(db_factory):
 
 
 def test_second_write_within_window_returns_202_without_mutation(
-    client, db_factory, member_headers, clock: FakeClock
+    client, db_factory, member_headers, clock: FakeClock, redis_service, sql_statements
 ):
     first = client.put(
         URL,
@@ -33,15 +34,14 @@ def test_second_write_within_window_returns_202_without_mutation(
     assert first.status_code == 200, first.text
     assert _count(db_factory) == 1
     before = _row(db_factory)
-    snapshot = (
-        before.position_sec,
-        before.max_position_sec,
-        before.completed,
-        before.last_played_at,
-        before.updated_at,
-    )
+    snapshot = {col.name: getattr(before, col.name) for col in ListeningProgress.__table__.columns}
+    key = limiter_key(member_headers["X-User-Id"], "ep-200")
+    if redis_service is not None:
+        assert redis_service.get(key) == "1"
+        assert 0 < redis_service.pttl(key) <= 10_000
 
     clock.advance(3)  # still inside the 10s window
+    sql_statements.clear()
     second = client.put(
         URL,
         json={"position_sec": 600, "duration_sec": 1800, "client_ts": "2026-12-13T01:00:03+00:00"},
@@ -51,19 +51,16 @@ def test_second_write_within_window_returns_202_without_mutation(
     assert second.json()["reason"] == "rate_limited"
     assert second.json()["persisted"] is False
     assert second.headers["Retry-After"] == "10"
+    assert not sql_statements, "Throttled request must not execute SQL"
     assert _count(db_factory) == 1
 
     after = _row(db_factory)
-    assert (
-        after.position_sec,
-        after.max_position_sec,
-        after.completed,
-        after.last_played_at,
-        after.updated_at,
-    ) == snapshot
+    assert {col.name: getattr(after, col.name) for col in ListeningProgress.__table__.columns} == snapshot
 
-    # Exactly at the window boundary the write is accepted again.
+    # After the actual 10-second window the write is accepted again.
     clock.advance(8)  # total 11s
+    if redis_service is not None:
+        assert redis_service.exists(key) == 0
     third = client.put(
         URL,
         json={"position_sec": 640, "duration_sec": 1800, "client_ts": "2026-12-13T01:00:11+00:00"},

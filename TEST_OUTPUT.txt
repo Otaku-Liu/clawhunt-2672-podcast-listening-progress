@@ -1,15 +1,61 @@
+127.0.0.1:5432 - accepting connections
+PONG
+
+=== UTC timestamp ===
+2026-12-19T11:10:46Z
+
+=== Runtime ===
+Python 3.14.4
+PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+Redis server v=7.4.12 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=97c9b7ac751c8f00
+
+=== Alembic upgrade head ===
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_listening_progress, listening_progress
+
+=== Alembic current ===
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0001_listening_progress (head)
+
+=== Alembic schema check ===
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.schemas
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.tables
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.types
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.constraints
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.defaults
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.comments
+No new upgrade operations detected.
+
+=== Full test suite (PostgreSQL 16 + Redis, real 10-second TTL) ===
 ============================= test session starts ==============================
-platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0 -- /root/.clawhunt/work/2672/.venv/bin/python
+cachedir: .pytest_cache
 rootdir: /root/.clawhunt/work/2672
 configfile: pytest.ini
 testpaths: tests
 plugins: anyio-4.16.0
-collected 16 items
+collecting ... collected 16 items
 
-tests/test_api.py .......                                                [ 43%]
-tests/test_completion.py ....                                            [ 68%]
-tests/test_out_of_order.py ...                                           [ 87%]
-tests/test_throttle.py ..                                                [100%]
+tests/test_api.py::test_batch_progress_preserves_request_order PASSED    [  6%]
+tests/test_api.py::test_batch_limit_is_30 PASSED                         [ 12%]
+tests/test_api.py::test_history_returns_latest_20 PASSED                 [ 18%]
+tests/test_api.py::test_history_is_per_user PASSED                       [ 25%]
+tests/test_api.py::test_guest_writes_are_not_persisted PASSED            [ 31%]
+tests/test_api.py::test_invalid_payloads_rejected PASSED                 [ 37%]
+tests/test_api.py::test_healthz PASSED                                   [ 43%]
+tests/test_completion.py::test_completed_at_90_percent PASSED            [ 50%]
+tests/test_completion.py::test_ended_flag_completes_before_threshold PASSED [ 56%]
+tests/test_completion.py::test_completed_is_sticky PASSED                [ 62%]
+tests/test_completion.py::test_completion_boundary_rounding PASSED       [ 68%]
+tests/test_out_of_order.py::test_out_of_order_write_keeps_later_client_ts PASSED [ 75%]
+tests/test_out_of_order.py::test_equal_client_ts_is_ignored PASSED       [ 81%]
+tests/test_out_of_order.py::test_max_position_never_decreases_when_seeking_back PASSED [ 87%]
+tests/test_throttle.py::test_second_write_within_window_returns_202_without_mutation PASSED [ 93%]
+tests/test_throttle.py::test_throttle_is_scoped_per_episode_and_user PASSED [100%]
 
 =============================== warnings summary ===============================
 .venv/lib/python3.14/site-packages/fastapi/testclient.py:1
@@ -17,4 +63,15 @@ tests/test_throttle.py ..                                                [100%]
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-======================== 16 passed, 1 warning in 0.82s =========================
+============================= slowest 10 durations =============================
+22.03s call     tests/test_out_of_order.py::test_out_of_order_write_keeps_later_client_ts
+11.34s call     tests/test_out_of_order.py::test_max_position_never_decreases_when_seeking_back
+11.03s call     tests/test_throttle.py::test_second_write_within_window_returns_202_without_mutation
+11.03s call     tests/test_completion.py::test_completed_at_90_percent
+11.02s call     tests/test_completion.py::test_completed_is_sticky
+11.02s call     tests/test_out_of_order.py::test_equal_client_ts_is_ignored
+0.19s call     tests/test_api.py::test_history_returns_latest_20
+0.05s call     tests/test_api.py::test_batch_progress_preserves_request_order
+0.03s call     tests/test_throttle.py::test_throttle_is_scoped_per_episode_and_user
+0.02s setup    tests/test_api.py::test_batch_progress_preserves_request_order
+=================== 16 passed, 1 warning in 78.01s (0:01:18) ===================

@@ -2,7 +2,7 @@
 
 Redis is used when REDIS_URL is configured (atomic SET NX EX). Without Redis
 an in-process limiter is used, which is correct for a single process and is
-the implementation exercised by the test-suite (injectable clock).
+exercised by offline tests (injectable clock); integration tests use Redis.
 """
 
 from __future__ import annotations

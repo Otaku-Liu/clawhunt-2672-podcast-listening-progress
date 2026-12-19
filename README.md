@@ -4,7 +4,7 @@
 **本表不作为统计口径**：收听统计以收听埋点为准。
 
 技术栈：Python 3.11+ / FastAPI / SQLAlchemy 2 / Alembic / PostgreSQL 16 / Redis（限流）。
-测试可选 SQLite，生产使用 PostgreSQL。
+验收测试使用真实 PostgreSQL 16 + Redis；无环境变量时也支持快速 SQLite 单元回归。
 
 ---
 
@@ -27,13 +27,37 @@ OpenAPI 文档：`http://localhost:8000/docs`
 
 ## 2. 测试
 
+**验收模式（真实 PostgreSQL 16 + Redis）**：本机安装 Docker 后执行：
+
 ```bash
 source .venv/bin/activate
+set -o pipefail
+./scripts/verify-integration.sh 2>&1 | tee TEST_OUTPUT.txt
+```
+
+脚本创建两个独立的临时容器，只绑定本机随机端口，通过 `DATABASE_URL`、`REDIS_URL` 连接；
+先运行 `alembic upgrade head`，再检查迁移和运行全部 16 个测试，记录实际服务版本，退出时清理容器。
+限流用真实 Redis `SET NX EX`，等待真实时间；验证 PostgreSQL `SELECT ... FOR UPDATE`、Redis TTL、
+202 请求不执行 SQL 且所有数据库字段不变。完整真实输出见 `TEST_OUTPUT.txt`。
+
+也可以使用自行启动的**专用空测试库**（PostgreSQL 16，库名必须以 `_test` 结尾；Redis 使用专用空实例或逻辑库）：
+
+```bash
+export DATABASE_URL='postgresql+psycopg://user:password@localhost:5432/podcast_test'
+export REDIS_URL='redis://localhost:6379/0'
+export PROGRESS_RATE_LIMIT_SECONDS=10
+alembic upgrade head
 python -m pytest -v
 ```
 
-测试使用临时 SQLite 文件 + 可注入时钟（不依赖真实 Redis / PostgreSQL），覆盖三条验收标准与
-批量查询、历史记录、访客不落库、参数校验。实测输出见 `TEST_OUTPUT.txt`。
+不要指向生产数据：测试会清理专用库内的测试行与 Redis 限流键。两环境变量均未设置时，可执行快速离线回归：
+
+```bash
+unset DATABASE_URL REDIS_URL
+python -m pytest -v
+```
+
+离线模式使用临时 SQLite 和可注入时钟，不作为生产栈验收证据。
 
 ## 3. 环境变量
 
